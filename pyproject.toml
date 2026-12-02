@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "demp2026"
+version = "1.0.0"
+description = "DEmP2026: calibrated photometric-redshift PDz from an ensemble of engression networks, with a RAIL plugin"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Bau-Ching Hsieh", email = "bchsieh@asiaa.sinica.edu.tw" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "torch",
+    "scikit-learn",
+    "threadpoolctl",
+    "joblib",
+    "astropy",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+rail = ["pz-rail-base", "qp-prob", "tables-io"]
+test = ["pytest"]
+lsst = ["pyarrow", "pandas"]
+
+[project.scripts]
+demp-run = "run_demp:main"
+
+[project.urls]
+Paper = "https://arxiv.org/abs/2611.35439"
+Repository = "https://github.com/bchsieh/demp2026"
+
+[tool.setuptools]
+packages = ["demp", "demp_lsst", "rail_demp"]
+py-modules = ["run_demp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
