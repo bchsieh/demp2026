@@ -12,9 +12,9 @@ The package contains:
 
 | Path | Content |
 |---|---|
-| `demp/` | the core: training, PDz, calibration, point estimates (`demp.v3`), the networks (`demp.stonet`, `demp.student`), the 30-quantile format (`demp.quantiles`), out-of-distribution broadening (`demp.ood`), star / QSO classifiers (`demp.classifiers`) |
+| `demp/` | the core: training, PDz, calibration, point estimates (`demp.core`), the networks (`demp.stonet`, `demp.student`), the 30-quantile format (`demp.quantiles`), out-of-distribution broadening (`demp.ood`), star / QSO classifiers (`demp.classifiers`) |
 | `demp_lsst/` | the input columns from the Rubin Object table (`demp_lsst.features`); `LSST6_v1`, the 77-column layout of `demp_lsst.features`, is the default of the configuration |
-| `rail_demp/` | RAIL stages `DEmPInformer` and `DEmPEstimator` (also available as `DEmP3Informer` / `DEmP3Estimator`), with `qp` output |
+| `rail_demp/` | RAIL stages `DEmPInformer` and `DEmPEstimator`, with `qp` output |
 | `run_demp.py` | standalone runner for FITS catalogs (command `demp-run`) |
 | `tests/` | tests on a small synthetic catalog |
 
@@ -55,12 +55,12 @@ bins 0, 0.01, ..., 8).
 ### Library
 
 ```python
-from demp import v3
+from demp import core
 
-model = v3.train_model(config, X, E, z, work_dir='work_model1')   # X: (N, n_mag) magnitudes, E: errors, z: true redshifts
-v3.set_train_ids(model, train_ids)                         # training objects among the targets then get their out-of-fold PDz
-v3.save(model, 'model.pt')
-out = v3.estimate(model, X_target, E_target, 0, ids=target_ids)
+model = core.train_model(config, X, E, z, work_dir='work_model1')   # X: (N, n_mag) magnitudes, E: errors, z: true redshifts
+core.set_train_ids(model, train_ids)                         # training objects among the targets then get their out-of-fold PDz
+core.save(model, 'model.pt')
+out = core.estimate(model, X_target, E_target, 0, ids=target_ids)
 ```
 
 `work_dir` holds intermediate files; use a fresh directory for every model. `out['cal']` is the calibrated PDz on the grid of
@@ -111,7 +111,7 @@ qso_classifier:
 
 ## Configuration
 
-All settings are given in a YAML file (or a dict). Missing entries take the defaults in `demp.v3.DEFAULTS`. The defaults assume the
+All settings are given in a YAML file (or a dict). Missing entries take the defaults in `demp.core.DEFAULTS`. The defaults assume the
 77 columns built from the Rubin Object table:
 
 ```python
@@ -159,6 +159,11 @@ parameterization.
 ```
 git clone https://github.com/bchsieh/demp2026 && cd demp2026 && pip install ".[rail,test]" && pytest
 ```
+
+## Versions
+
+1.1.0: `demp.v3` renamed `demp.core`, and the RAIL stages `DEmP3Informer` / `DEmP3Estimator` renamed `DEmPInformer` /
+`DEmPEstimator`; the old names still work in Python. Results are identical to 1.0.0.
 
 ## License
 

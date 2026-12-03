@@ -82,7 +82,7 @@ def knots(u, zlo=Z_LO, zhi=Z_HI):
 
 def knots_q(q, zlo=Z_LO, zhi=Z_HI):
     """(N, 30) float quantiles (redshift) -> CDF knots x, y (N, 32) as knots() (which calls it after converting the codes); the student
-    PDzs of demp.v3 use it on the unrounded quantiles"""
+    PDzs of demp.core use it on the unrounded quantiles"""
     q = np.clip(np.asarray(q, np.float64), zlo, zhi); L = LEVELS
     a = np.maximum(zlo, q[:, 0] - np.maximum(q[:, 1] - q[:, 0], 1e-4) * L[0] / (L[1] - L[0]))
     b = np.minimum(zhi, q[:, -1] + np.maximum(q[:, -1] - q[:, -2], 1e-4) * (1 - L[-1]) / (L[-1] - L[-2]))

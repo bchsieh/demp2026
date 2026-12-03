@@ -1,7 +1,7 @@
 """Out-of-distribution broadening of the DEmP2026 PDz (config block ood; on by default, skipped under holdout calibration).
 
 kNN distance d of an object = median Euclidean distance to its ood.k nearest training objects (the lower median for even k: the
-((k - 1) // 2 + 1)-th nearest), in the standardized network inputs (v3.apply_prep) of the columns ood.columns (None: every input); exact
+((k - 1) // 2 + 1)-th nearest), in the standardized network inputs (core.apply_prep) of the columns ood.columns (None: every input); exact
 search with k-d trees (scipy cKDTree, float64, one tree per fold built once per model and kept in memory; on the CPU for every device, so
 CPU and GPU runs give the same distances), cross-fitted like the networks: an object of fold k (training objects their own fold, other
 targets the hash fold of their id) is measured against the training objects outside fold k.  r = d / the median out-of-fold (OOF) d
@@ -10,7 +10,7 @@ Fit (after the final calibration, on the OOF PDz of all training objects, calibr
    step A  one PIT map (as the calibration maps) per distance bin; edges at the OOF r quantiles ood.quantiles (default 50, 80, 95, 99,
            99.9 %); bins with < calibration.min_cell objects take the map of the next lower bin
    step B  beyond the last edge r_e the step-A PDz is further stretched about its median by s(r) / s(r_e) and mixed with the training
-           n(z) floor of the PDz (v3.prior_floor) by m(r) - m(r_e), s(r) = max(1, (r / r0)^g), m(r) = min(0.5, b ln max(1, r / r0));
+           n(z) floor of the PDz (core.prior_floor) by m(r) - m(r_e), s(r) = max(1, (r / r0)^g), m(r) = min(0.5, b ln max(1, r / r0));
            r0 (an OOF r quantile of ood.r0_quantiles), g and b minimize the mean CRPS of the OOF objects (grid ood.g_grid x ood.b_grid),
            fitted on the calibrated OOF PDz without step A (the stretch law the training's own tail asks for, extrapolated beyond it)
 Use: the broadened PDz gives the Q30 output, the 68 / 95 % intervals, STD / CONF / RISK and the MC draw; the location estimates (MEAN,
@@ -73,7 +73,7 @@ def distances(model, S, fold):
 
 
 def missing(model, R):
-    """missing mask (N, D) of the kNN coordinates from the raw inputs R (v3.raw_inputs, NaN = missing; indicator columns never missing)"""
+    """missing mask (N, D) of the kNN coordinates from the raw inputs R (core.raw_inputs, NaN = missing; indicator columns never missing)"""
     N = np.hstack([np.isnan(R), np.zeros((len(R), int(model['in_dim']) - R.shape[1]), bool)])
     c = model['ood']['columns'] if 'ood' in model else model['cfg']['ood'].get('columns')
     return N if c is None else N[:, list(c)]
@@ -176,9 +176,9 @@ def _law(o, r):
 
 def fit(model, x, fold, p_oof, z, mag, log=print, R=None):
     """model['ood'] from the standardized inputs x (N, n_inputs), folds, raw OOF PDzs p_oof (N, n_bins), true z and i magnitudes of
-    the training objects (after model['cal'] is final); R: their raw inputs (v3.raw_inputs; needed for flag_distance effective)"""
-    from demp import v3
-    cfg = model['cfg']; oc = dict(DEFAULTS, **(cfg.get('ood') or {})); pc = cfg['pdz']; ze = v3.grid(pc)[1]
+    the training objects (after model['cal'] is final); R: their raw inputs (core.raw_inputs; needed for flag_distance effective)"""
+    from demp import core
+    cfg = model['cfg']; oc = dict(DEFAULTS, **(cfg.get('ood') or {})); pc = cfg['pdz']; ze = core.grid(pc)[1]
     floor = np.asarray(model['floor'], np.float64); mc = int(cfg['calibration']['min_cell'])
     o = dict(k=int(oc['k']), columns=oc['columns'], ref_fold=np.asarray(fold))
     model['ood'] = o
@@ -193,13 +193,13 @@ def fit(model, x, fold, p_oof, z, mag, log=print, R=None):
         fit_effective(model, missing(model, R), oc, log)
     else:
         assert oc['flag_distance'] == 'filled', f"ood.flag_distance {oc['flag_distance']}: effective or filled"
-    P = np.vstack([v3.calibrate(p_oof[s:s + CHUNK], model['cal'], pc, mag[s:s + CHUNK]) for s in range(0, len(z), CHUNK)])
-    C = v3._cdf(P); del P
-    u = v3._pit(C, z, ze); b = np.searchsorted(o['edges'], r)
-    maps = [v3._emap(u[b == j]) if (b == j).sum() >= mc else None for j in range(len(o['edges']) + 1)]
+    P = np.vstack([core.calibrate(p_oof[s:s + CHUNK], model['cal'], pc, mag[s:s + CHUNK]) for s in range(0, len(z), CHUNK)])
+    C = core._cdf(P); del P
+    u = core._pit(C, z, ze); b = np.searchsorted(o['edges'], r)
+    maps = [core._emap(u[b == j]) if (b == j).sum() >= mc else None for j in range(len(o['edges']) + 1)]
     for j in range(len(maps)):
         if maps[j] is None:
-            maps[j] = maps[j - 1] if j > 0 and maps[j - 1] is not None else v3._emap(u)
+            maps[j] = maps[j - 1] if j > 0 and maps[j - 1] is not None else core._emap(u)
     o['maps'] = maps
     best = (0.0, None)
     for r0 in np.quantile(r, oc['r0_quantiles']):
@@ -209,7 +209,7 @@ def fit(model, x, fold, p_oof, z, mag, log=print, R=None):
                 if g == 0 and bb == 0:
                     continue
                 s = np.maximum(1.0, (rs / r0) ** g); m = np.minimum(0.5, bb * np.log(np.maximum(1.0, rs / r0)))
-                c1 = sum(_crps(v3._cdf(stretch_mix(Cs[i:i + CHUNK], ze, s[i:i + CHUNK], m[i:i + CHUNK], floor, ms[i:i + CHUNK])),
+                c1 = sum(_crps(core._cdf(stretch_mix(Cs[i:i + CHUNK], ze, s[i:i + CHUNK], m[i:i + CHUNK], floor, ms[i:i + CHUNK])),
                                zs[i:i + CHUNK], ze).sum() for i in range(0, len(sel), CHUNK))
                 if (c1 - c0) / len(z) < best[0]:
                     best = ((c1 - c0) / len(z), (float(r0), float(g), float(bb)))
@@ -232,7 +232,7 @@ def fit_effective(model, M, oc=None, log=print):
 
 
 def flags(model, r):
-    """catalog columns (distance, flag) from the r of v3 (N,) or (N, 2) (r, r_e)"""
+    """catalog columns (distance, flag) from the kNN distances r: (N,) or (N, 2) (r, r_e)"""
     o = model['ood']
     if np.ndim(r) == 2:
         return r[:, 1], (~(r[:, 1] <= o['r_flag_eff'])).astype(np.int16)
@@ -241,16 +241,16 @@ def flags(model, r):
 
 def broaden(model, pcal, r):
     """broadened PDzs (N, n_bins) from the calibrated PDzs pcal and the distances r (in units of the OOF median)"""
-    from demp import v3
-    o = model['ood']; ze = v3.grid(model['cfg']['pdz'])[1]; C = v3._cdf(pcal)
+    from demp import core
+    o = model['ood']; ze = core.grid(model['cfg']['pdz'])[1]; C = core._cdf(pcal)
     b = np.searchsorted(o['edges'], r); out = np.empty_like(pcal, dtype=np.float64)
     for j in np.unique(b):
         m = b == j
-        out[m] = v3._apply_map(C[m], *o['maps'][j])
+        out[m] = core._apply_map(C[m], *o['maps'][j])
     re = float(o['edges'][-1]); x = np.where(r > re)[0]
     if len(x) and (o['g'] > 0 or o['b'] > 0):
         s, m = _law(o, r[x]); s0, m0 = _law(o, np.array([re]))
-        out[x] = stretch_mix(v3._cdf(out[x]), ze, s / s0, np.clip(m - m0, 0, 0.5), np.asarray(model['floor'], np.float64))
+        out[x] = stretch_mix(core._cdf(out[x]), ze, s / s0, np.clip(m - m0, 0, 0.5), np.asarray(model['floor'], np.float64))
     return out
 
 
@@ -258,8 +258,8 @@ def apply(model, pcal, r, loc, threads=None):
     """broadened PDzs and their spread columns (pointest.spread_at at the locations loc of pcal) -> (PDzs, dict); in blocks of ROWS
     objects on threads threads (None: up to 16; every object is processed on its own, so the result is bit for bit the serial one for
     any blocking or thread count)"""
-    from demp import pointest, v3
-    zc, ze = v3.grid(model['cfg']['pdz']); zc, ze = zc.astype(float), ze.astype(float)
+    from demp import core, pointest
+    zc, ze = core.grid(model['cfg']['pdz']); zc, ze = zc.astype(float), ze.astype(float)
 
     def block(s):
         pb = broaden(model, pcal[s:s + ROWS], r[s:s + ROWS])

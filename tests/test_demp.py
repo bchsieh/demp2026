@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from demp import quantiles as dq
-from demp import v3
+from demp import core
 
 N_TRAIN, N_TARGET = 3000, 500
 TARGET_IDS = 10 ** 6 + np.arange(N_TARGET)       # object ids select each target's networks (calibration.target_nets fold)
@@ -40,8 +40,8 @@ def trained(tmp_path_factory):
 
     torch.set_num_threads(CONFIG['compute']['threads'])            # as the RAIL stages and the runner do
     X, E, z = catalog(N_TRAIN, 1)
-    model = v3.train_model(CONFIG, X, E, z, ('cpu',), work_dir=str(tmp_path_factory.mktemp('work')), log=lambda s: None)
-    v3.set_train_ids(model, np.arange(N_TRAIN))
+    model = core.train_model(CONFIG, X, E, z, ('cpu',), work_dir=str(tmp_path_factory.mktemp('work')), log=lambda s: None)
+    core.set_train_ids(model, np.arange(N_TRAIN))
     return model, X, E, z
 
 
@@ -49,7 +49,7 @@ def trained(tmp_path_factory):
 def estimated(trained):
     model, *_ = trained
     X, E, z = catalog(N_TARGET, 2)
-    return v3.estimate(model, X, E, 0, 'cpu', ids=TARGET_IDS), z
+    return core.estimate(model, X, E, 0, 'cpu', ids=TARGET_IDS), z
 
 
 def test_pdz_normalized(estimated):
@@ -72,7 +72,7 @@ def test_point_estimates(estimated):
 def test_calibration(estimated):
     """the 68 % interval of the calibrated PDz contains the true redshift for roughly 68 % of the objects"""
     out, z = estimated
-    zc, ze = v3.grid(v3.settings(CONFIG)['pdz'])
+    zc, ze = core.grid(core.settings(CONFIG)['pdz'])
     cdf = np.cumsum(np.asarray(out['cal'], np.float64), 1)
     pit = cdf[np.arange(len(z)), np.clip(np.searchsorted(ze, z) - 1, 0, len(zc) - 1)]
     cover = np.mean((pit > 0.16) & (pit < 0.84))
@@ -86,7 +86,7 @@ def test_q30_codes(estimated):
     codes = np.asarray(out['q30'])
     assert codes.dtype == np.uint16 and codes.shape == (N_TARGET, dq.NQ)
     assert np.all(np.diff(codes.astype(np.int64), axis=1) >= 0)
-    ze = v3.grid(v3.settings(CONFIG)['pdz'])[1]
+    ze = core.grid(core.settings(CONFIG)['pdz'])[1]
     p = dq.decode(codes, float(ze[0]), float(ze[-1]), edges=ze)
     np.testing.assert_allclose(p.sum(1), 1.0, atol=1e-9)
     assert np.abs(np.cumsum(p, 1) - np.cumsum(np.asarray(out['cal'], np.float64), 1)).max() < 0.06
@@ -96,9 +96,9 @@ def test_save_load(trained, estimated, tmp_path):
     model, *_ = trained
     out, _ = estimated
     path = tmp_path / 'model.pt'
-    v3.save(model, str(path))
+    core.save(model, str(path))
     X, E, _ = catalog(N_TARGET, 2)
-    again = v3.estimate(v3.load(str(path)), X, E, 0, 'cpu', ids=TARGET_IDS)
+    again = core.estimate(core.load(str(path)), X, E, 0, 'cpu', ids=TARGET_IDS)
     np.testing.assert_array_equal(np.asarray(again['q30']), np.asarray(out['q30']))
     np.testing.assert_array_equal(np.asarray(again['point']['zbest']), np.asarray(out['point']['zbest']))
 
@@ -108,7 +108,7 @@ def test_chunks_identical(trained, estimated):
     model, *_ = trained
     out, _ = estimated
     X, E, _ = catalog(N_TARGET, 2)
-    parts = [v3.estimate(model, X[s:s + 123], E[s:s + 123], s, 'cpu', ids=TARGET_IDS[s:s + 123]) for s in range(0, N_TARGET, 123)]
+    parts = [core.estimate(model, X[s:s + 123], E[s:s + 123], s, 'cpu', ids=TARGET_IDS[s:s + 123]) for s in range(0, N_TARGET, 123)]
     np.testing.assert_array_equal(np.vstack([p['q30'] for p in parts]), np.asarray(out['q30']))
 
 
@@ -143,7 +143,7 @@ def test_rail_equals_standalone(trained, estimated, tmp_path, monkeypatch):
     ens = est.estimate(DataStore().read_file('targets_in', handle_class=TableHandle, path='targets.hdf5')).data
 
     out, _ = estimated
-    ze = v3.grid(v3.settings(CONFIG)['pdz'])[1]
+    ze = core.grid(core.settings(CONFIG)['pdz'])[1]
     x, _ = dq.knots(np.asarray(out['q30']), float(ze[0]), float(ze[-1]))
     np.testing.assert_array_equal(np.asarray(ens.objdata['locs']), x)
     np.testing.assert_array_equal(np.asarray(ens.ancil['zbest']).ravel(), np.asarray(out['point']['zbest'], np.float32))

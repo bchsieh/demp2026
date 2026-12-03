@@ -1,10 +1,10 @@
 """DEmP2026 (Bau-Ching Hsieh, ASIAA): photo-z PDzs from an ensemble of engression networks (demp.stonet) with PIT calibration,
-30-quantile PDz output and point estimates (demp.v3); P_STAR / P_QSO from gradient-boosting classifiers (demp.classifiers).  Shared core of
+30-quantile PDz output and point estimates (demp.core); P_STAR / P_QSO from gradient-boosting classifiers (demp.classifiers).  Shared core of
 the standalone runner (run_demp.py) and the RAIL plugin (rail_demp)."""
 import os
 import subprocess
 
-__version__ = '1.0.0'
+__version__ = '1.1.0'
 
 
 def git_commit():

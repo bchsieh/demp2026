@@ -1,10 +1,10 @@
-"""RAIL stages of DEmP2026 (photo-z only): DEmP3Informer and DEmP3Estimator, thin wrappers around the shared core demp/v3.py (engression
+"""RAIL stages of DEmP2026 (photo-z only): DEmPInformer and DEmPEstimator, thin wrappers around the shared core (demp/core.py: engression
 networks + PIT calibration), the same code as the standalone run_demp.py.
 
-DEmP3Informer: training table (columns mag_cols / err_cols, redshift_col, id_col; with student.enabled optionally unlabeled_file, a
+DEmPInformer: training table (columns mag_cols / err_cols, redshift_col, id_col; with student.enabled optionally unlabeled_file, a
 table of unlabeled objects of the same fields) -> model = the DEmP2026 model dict
 (preprocessing, network states, calibration maps; cross-fitting: the fold of every training id) + the P_STAR / P_QSO classifier blobs,
-pickled by RAIL.  DEmP3Estimator: table -> qp.quant ensemble per object (the 30 DEmP quantiles at the Gaussian levels plus the two end
+pickled by RAIL.  DEmPEstimator: table -> qp.quant ensemble per object (the 30 DEmP quantiles at the Gaussian levels plus the two end
 knots of the DEmP decoder; decode with rail_demp.decode) + ancillary columns id, zmode / zmean / zmedian /
 zbest, every PHOTOZ_* column of the standalone catalog (with ood.enabled also PHOTOZ_KNN_DIST, PHOTOZ_OOD), P_STAR, P_QSO.
 
@@ -24,7 +24,7 @@ from ceci.config import StageParameter as Param
 from rail.estimation.estimator import CatEstimator
 from rail.estimation.informer import CatInformer
 
-from demp import v3
+from demp import core
 from demp import quantiles as dq
 from demp.classifiers import TypeClassifier
 
@@ -44,7 +44,7 @@ def _config(path_or_cfg):
         base = os.path.dirname(os.path.abspath(cfg))
         with open(cfg) as f:
             cfg = yaml.safe_load(f)
-    return v3.settings(cfg), (lambda p: p if os.path.isabs(p) else os.path.join(base, p))
+    return core.settings(cfg), (lambda p: p if os.path.isabs(p) else os.path.join(base, p))
 
 
 def _arrays(data, cfg, mag_cols, err_cols):
@@ -64,9 +64,9 @@ def _devices(gpus):
     return [f'cuda:{g}' for g in gpus.split(',')] if gpus else ['cpu']
 
 
-class DEmP3Informer(CatInformer):
+class DEmPInformer(CatInformer):
     """Train DEmP2026: networks + PIT calibration (holdout or cross-fitting, as the config) + P_STAR / P_QSO classifiers."""
-    name = 'DEmP3Informer'
+    name = 'DEmPInformer'
     config_options = CatInformer.config_options.copy()
     config_options.update(_OPTS, redshift_col=Param(str, 'zspec', msg="true redshift column"),
                           unlabeled_file=Param(str, '', msg="table of unlabeled objects of the same fields (mag_cols / err_cols) for "
@@ -82,10 +82,10 @@ class DEmP3Informer(CatInformer):
         if cfg['student'].get('enabled') and self.config.unlabeled_file:
             from astropy.table import Table
             Xu, Eu = _arrays(Table.read(self.config.unlabeled_file), cfg, self.config.mag_cols, self.config.err_cols)
-        with tempfile.TemporaryDirectory(prefix='demp3_') as wd:
-            model = v3.train_model(cfg, X, E, Z, _devices(self.config.gpus), work_dir=wd, Xu=Xu, Eu=Eu)
-        v3.set_train_ids(model, ID)
-        cs = v3.ClassifierSettings(cfg, pth, [])
+        with tempfile.TemporaryDirectory(prefix='demp_') as wd:
+            model = core.train_model(cfg, X, E, Z, _devices(self.config.gpus), work_dir=wd, Xu=Xu, Eu=Eu)
+        core.set_train_ids(model, ID)
+        cs = core.ClassifierSettings(cfg, pth, [])
         model['classifiers'] = {}
         for kind in ('star', 'qso'):
             c = TypeClassifier(cs, kind)
@@ -95,9 +95,9 @@ class DEmP3Informer(CatInformer):
         self.add_data('model', self.model)
 
 
-class DEmP3Estimator(CatEstimator):
+class DEmPEstimator(CatEstimator):
     """DEmP2026 photo-z PDzs as 30 Gaussian-level quantiles (qp.quant) + DEmP point estimates + P_STAR / P_QSO."""
-    name = 'DEmP3Estimator'
+    name = 'DEmPEstimator'
     config_options = CatEstimator.config_options.copy()
     config_options.update(_OPTS)
 
@@ -107,8 +107,8 @@ class DEmP3Estimator(CatEstimator):
         if self.config.tree_cache and 'eff' in m.get('ood', {}):
             m['ood']['eff']['tree_cache'] = int(self.config.tree_cache)
         self._dev = _devices(self.config.gpus)[0]
-        self._nets = v3.build_nets(m, self._dev)
-        cs = v3.ClassifierSettings(m['cfg'], lambda p: p, [])
+        self._nets = core.build_nets(m, self._dev)
+        cs = core.ClassifierSettings(m['cfg'], lambda p: p, [])
         self._clf = {}
         for kind, blob in m.get('classifiers', {}).items():
             c = TypeClassifier(cs, kind); c.blob = blob; self._clf[kind] = c
@@ -117,8 +117,8 @@ class DEmP3Estimator(CatEstimator):
         m = self.model
         X, E = _arrays(data, m['cfg'], self.config.mag_cols, self.config.err_cols)
         ID = np.asarray(data[self.config.id_col]).astype(np.int64)
-        r = v3.estimate(m, X, E, start, self._dev, self._nets, ID)
-        ze = v3.grid(m['cfg']['pdz'])[1]
+        r = core.estimate(m, X, E, start, self._dev, self._nets, ID)
+        ze = core.grid(m['cfg']['pdz'])[1]
         x, y = dq.knots(r['q30'], float(ze[0]), float(ze[-1]))
         ens = qp.Ensemble(qp.quant, data=dict(quants=y[0], locs=x, ensure_extent=False))
         from demp.pointest import COLUMNS, OOD_COLUMNS
@@ -139,7 +139,7 @@ def torch_threads(cfg):
 
 
 def decode(ens, edges=None, kind='pchip', tail=False):
-    """PDzs (N, nbin) on the bin edges `edges` (default: the DEmP2026 grid 0 ... 8 in bins of 0.01) from a DEmP3Estimator ensemble, with
+    """PDzs (N, nbin) on the bin edges `edges` (default: the DEmP2026 grid 0 ... 8 in bins of 0.01) from a DEmPEstimator ensemble, with
     the DEmP decoder (monotone PCHIP CDF through the 32 knots); tail=True also returns P(z > last edge)."""
     x = np.asarray(ens.objdata['locs'], np.float64)
     q = np.asarray(ens.metadata['quants'], np.float64).ravel()

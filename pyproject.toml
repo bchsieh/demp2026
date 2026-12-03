@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "demp2026"
-version = "1.0.0"
+version = "1.1.0"
 description = "DEmP2026: calibrated photometric-redshift PDz from an ensemble of engression networks, with a RAIL plugin"
 readme = "README.md"
 license = "MIT"

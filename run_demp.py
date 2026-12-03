@@ -1,4 +1,4 @@
-"""run_demp.py - standalone DEmP2026 run (engression ensemble + PIT calibration; demp/v3.py).
+"""run_demp.py - standalone DEmP2026 run (engression ensemble + PIT calibration; demp/core.py).
 
   python run_demp.py config.yaml [--gpus 0,1,2] [--train-only] [--targets F ...] [--out-cat CAT] [--out-pdzq Q30] [--out-dir DIR]
                      [--tree-cache N]
@@ -27,7 +27,7 @@ import yaml
 from astropy.io import fits
 
 import demp
-from demp import pointest, v3
+from demp import core, pointest
 from demp import quantiles as dq
 
 
@@ -74,16 +74,16 @@ def main():
     ap.add_argument('--out-dir', help='estimate every target file on its own: DIR/cat_<name>.fits + DIR/PDzQ30_<name>.fits, existing skipped')
     ap.add_argument('--tree-cache', type=int, default=0, help='ood: keep this many pattern k-d trees (speed only; same results)')
     a = ap.parse_args()
-    cfg = v3.settings(yaml.safe_load(open(a.config))); base = os.path.dirname(os.path.abspath(a.config))
+    cfg = core.settings(yaml.safe_load(open(a.config))); base = os.path.dirname(os.path.abspath(a.config))
     pth = lambda f: f if os.path.isabs(f) else os.path.join(base, f)
-    d = dict(dict(v3.DATA_COLUMNS, n_columns=cfg['features']['n_mag']), **cfg['data'])
+    d = dict(dict(core.DATA_COLUMNS, n_columns=cfg['features']['n_mag']), **cfg['data'])
     devices = [f'cuda:{g}' for g in a.gpus.split(',')] if a.gpus else ['cpu']
     prov = demp.provenance(a.config); t0 = time.time()
     log = lambda s: print(f'[{time.time() - t0:8.1f}s] {s}', flush=True)
     log(f"DEmP2026 {demp.__version__} ({demp.git_commit()}), devices {devices}")
     mf = pth(cfg['output']['model_file'])
     if os.path.exists(mf):
-        model = v3.load(mf); log(f'model loaded: {mf}')
+        model = core.load(mf); log(f'model loaded: {mf}')
         if a.tree_cache and 'eff' in model.get('ood', {}):
             model['ood']['eff']['tree_cache'] = a.tree_cache
     else:
@@ -92,13 +92,13 @@ def main():
         if cfg['student'].get('enabled') and d.get('unlabeled_files'):            # unlabeled objects of the same fields
             Xu, Eu, _, _ = read([pth(f) for f in d['unlabeled_files']], d, False); log(f'{len(Xu):,} unlabeled objects for the students')
         grp = read_groups([pth(f) for f in d['train_files']], d) if d.get('group_column') else None
-        model = v3.train_model(cfg, X, E, z, devices, work_dir=os.path.dirname(mf), log=log, Xu=Xu, Eu=Eu, groups=grp)
-        v3.set_train_ids(model, Itr)
-        v3.save(model, mf); log(f'model written: {mf}')
+        model = core.train_model(cfg, X, E, z, devices, work_dir=os.path.dirname(mf), log=log, Xu=Xu, Eu=Eu, groups=grp)
+        core.set_train_ids(model, Itr)
+        core.save(model, mf); log(f'model written: {mf}')
     if 'ood' in model:
         prov['OODBRD'] = (True, 'PDz broadened by kNN distance (demp.ood); MEAN/MODE/MEDIAN/BEST before it')
     from demp.classifiers import TypeClassifier
-    cs = v3.ClassifierSettings(cfg, pth, [pth(f) for f in d['train_files']])
+    cs = core.ClassifierSettings(cfg, pth, [pth(f) for f in d['train_files']])
     clf = [c for c in (TypeClassifier(cs, 'star'), TypeClassifier(cs, 'qso')) if c.on]
     for c in clf:
         if not os.path.exists(c.file):
@@ -108,7 +108,7 @@ def main():
         return
     import torch
     torch.set_num_threads(int(cfg['compute']['threads']))
-    nets = v3.build_nets(model, devices[0])
+    nets = core.build_nets(model, devices[0])
     targets = a.targets or [pth(f) for f in d['target_files']]
     if not a.out_dir:
         X, E, ids, _ = read(targets, d, False)
@@ -129,7 +129,7 @@ def main():
 
 def estimate_write(model, X, E, ids, device, nets, clf, prov, out_cat, out_q, log):
     """estimate the objects (X, E, ids) in blocks of 20000 and write the catalog (+ P_STAR / P_QSO) and the Q30 file"""
-    ze = v3.grid(model['cfg']['pdz'])[1]; B = 20000
+    ze = core.grid(model['cfg']['pdz'])[1]; B = 20000
     codes = np.empty((len(ids), dq.NQ), np.uint16); pts = []; noof = 0
 
     def collect(s, r):
@@ -139,24 +139,24 @@ def estimate_write(model, X, E, ids, device, nets, clf, prov, out_cat, out_q, lo
         log(f'{min(s + B, len(ids)):,} / {len(ids):,} objects')
     if device == 'cpu':
         for s in range(0, len(ids), B):
-            collect(s, v3.estimate(model, X[s:s + B], E[s:s + B], s, device, nets, ids[s:s + B]))
+            collect(s, core.estimate(model, X[s:s + B], E[s:s + B], s, device, nets, ids[s:s + B]))
     else:                                                    # GPU: the CPU part of block k runs while the networks do block k + 1
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(1) as pool:
             prev = None
             for s in range(0, len(ids), B):
-                p = v3.estimate_raw(model, X[s:s + B], E[s:s + B], s, device, nets, ids[s:s + B])
+                p = core.estimate_raw(model, X[s:s + B], E[s:s + B], s, device, nets, ids[s:s + B])
                 if prev is not None:
                     collect(prev[0], prev[1].result())
-                prev = (s, pool.submit(v3.estimate_finish, model, X[s:s + B], s, *p, device=device))
+                prev = (s, pool.submit(core.estimate_finish, model, X[s:s + B], s, *p, device=device))
             if prev is not None:
                 collect(prev[0], prev[1].result())
     pt = {k: np.concatenate([p[k] for p in pts]).astype(np.float32) for k in pointest.RED_KEYS}
     pt.update({k: np.concatenate([p[k] for p in pts]) for _, k, _ in pointest.OOD_COLUMNS if k in pts[0]})
-    cat = pointest.catalog_hdu(pt, ids); cat.header.update(v3.CAT_HEADER)
+    cat = pointest.catalog_hdu(pt, ids); cat.header.update(core.CAT_HEADER)
     if clf:
         cols = [fits.Column(name=c.label, format='E', array=c.predict(X, ids).astype(np.float32)) for c in clf]
-        cat = fits.BinTableHDU.from_columns(cat.columns + fits.ColDefs(cols)); cat.header.update(v3.CAT_HEADER)   # rebuilt table: keep the keywords
+        cat = fits.BinTableHDU.from_columns(cat.columns + fits.ColDefs(cols)); cat.header.update(core.CAT_HEADER)   # rebuilt table: keep the keywords
     for k, v in prov.items():
         cat.header[k] = v
     fits.HDUList([fits.PrimaryHDU(), cat]).writeto(out_cat, overwrite=True)

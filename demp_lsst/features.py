@@ -1,4 +1,4 @@
-"""DEmP2026 input columns from the Rubin Object table (LSST6_v1, the 77-column layout below; the default of demp.v3.DEFAULTS).
+"""DEmP2026 input columns from the Rubin Object table (LSST6_v1, the 77-column layout below; the default of demp.core.DEFAULTS).
 
 Fluxes are nJy (AB zero point 31.4); magnitudes are corrected for Milky Way extinction A_b = R_b * ebv (Object.ebv, SFD98).
 Missing values = -99; magnitudes outside 5-40 and differences between flux types beyond 10 mag -> -99 (failed fits).

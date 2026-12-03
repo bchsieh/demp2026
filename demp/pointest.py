@@ -22,8 +22,8 @@ COLUMNS = [('PHOTOZ_MEAN', 'zmean'), ('PHOTOZ_MODE', 'zmode'), ('PHOTOZ_MEDIAN',
 
 def reduce_chunk(pdf, cdf_z, bin, matmul=np.dot):
     """All point estimates of a chunk of normalized PDzs (nobj, nbin); cdf_z = bin edges, bin = centers.  The zmc entry here is a draw
-    with numpy's global random generator (not seeded); demp.v3 replaces it by the MC draw keyed by the object's global row
-    (v3._hash_uniform), so it never reaches an output.  matmul: the matrix product of the risk (on GPUs: on the GPU).
+    with numpy's global random generator (not seeded); demp.core replaces it by the MC draw keyed by the object's global row
+    (core._hash_uniform), so it never reaches an output.  matmul: the matrix product of the risk (on GPUs: on the GPU).
     Interpolation vectorized over the objects (interp_rows, bit for bit the per-object np.interp).  BEST and MODE are
     refined off their grids: the vertex of the parabola through the grid extremum
     and its two neighbors (refine); RISK / CONF / STD of BEST and MODE are taken at the refined values."""
